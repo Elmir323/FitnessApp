@@ -14,19 +14,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - name: Build Android app
         shell: bash
         run: |
           set -euxo pipefail
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
           BT="$SDK/build-tools/35.0.0"
           JAR="$SDK/platforms/android-35/android.jar"
           mkdir -p build/classes build/dex assets
           cp index.html manifest.json sw.js icon.svg assets/
           cat > AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.fitnessapp.tracker" android:versionCode="1" android:versionName="1.0">
-            <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/>
+            <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="32"/>
             <uses-permission android:name="android.permission.INTERNET"/>
             <application android:label="FitnessApp" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
               <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
