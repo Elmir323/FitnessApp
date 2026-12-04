@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: fitness-android-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -25,13 +28,21 @@ jobs:
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
           BT="$SDK/build-tools/35.0.0"
           JAR="$SDK/platforms/android-35/android.jar"
-          mkdir -p build/classes build/dex assets
+          mkdir -p build/classes build/dex assets res/drawable
+          cat > res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#1259CF" android:pathData="M0,0H108V108H0Z"/>
+            <path android:fillColor="#287CF2" android:pathData="M0,0H108V22L0,95Z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M34,33H42V75H34Q30,75 30,71V37Q30,33 34,33ZM66,33H74Q78,33 78,37V71Q78,75 74,75H66ZM19,45H26V63H19Q16,63 16,60V48Q16,45 19,45ZM82,45H89Q92,45 92,48V60Q92,63 89,63H82ZM46,50H62V58H46Z"/>
+            <path android:fillColor="#B9DDFF" android:pathData="M49,19L60,19L54,29L65,29L49,44L53,33L43,33Z"/>
+          </vector>
+          EOF
           cp index.html manifest.json sw.js icon.svg assets/
           cat > AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.fitnessapp.tracker" android:versionCode="1" android:versionName="1.0">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.fitnessapp.tracker" android:versionCode="2" android:versionName="1.1">
             <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="32"/>
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="FitnessApp" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+            <application android:label="FitnessApp" android:icon="@drawable/ic_launcher" android:roundIcon="@drawable/ic_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
               <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
             </application>
           </manifest>
@@ -74,7 +85,8 @@ jobs:
           EOF
           javac -source 8 -target 8 -cp "$JAR" -d build/classes MainActivity.java
           "$BT/d8" --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
-          "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o build/unsigned.apk
+          "$BT/aapt2" compile --dir res -o build/resources.zip
+          "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o build/unsigned.apk -R build/resources.zip
           (cd build/dex && zip -q ../unsigned.apk classes.dex)
           "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
           keytool -genkeypair -keystore build/signing.jks -storepass android -keypass android -alias fitness -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FitnessApp"
@@ -87,4 +99,4 @@ jobs:
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0 FitnessApp.apk --title "FitnessApp 1.0" --notes "Android APK. Local workout tracker; background alarms not implemented." || gh release upload v1.0 FitnessApp.apk --clobber
+        run: gh release create v1.1 FitnessApp.apk --title "FitnessApp 1.1" --notes "Android APK. Local workout tracker; background alarms not implemented." || gh release upload v1.1 FitnessApp.apk --clobber
