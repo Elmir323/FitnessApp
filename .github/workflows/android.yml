@@ -1,0 +1,87 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Android app
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          BT="$SDK/build-tools/35.0.0"
+          JAR="$SDK/platforms/android-35/android.jar"
+          mkdir -p build/classes build/dex assets
+          cp index.html manifest.json sw.js icon.svg assets/
+          cat > AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.fitnessapp.tracker" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/>
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="FitnessApp" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+              <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+            </application>
+          </manifest>
+          EOF
+          cat > MainActivity.java <<'EOF'
+          package uz.fitnessapp.tracker;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.webkit.*;
+          public class MainActivity extends Activity {
+            WebView web;
+            ValueCallback<Uri[]> chooser;
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().setStatusBarColor(0xfff1f5fc);
+              getWindow().setNavigationBarColor(0xfff1f5fc);
+              getWindow().getDecorView().setSystemUiVisibility(8192);
+              web=new WebView(this);
+              setContentView(web);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.getSettings().setAllowFileAccess(true);
+              web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              web.setWebViewClient(new WebViewClient());
+              web.setWebChromeClient(new WebChromeClient(){
+                @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){
+                  if(chooser!=null) chooser.onReceiveValue(null);
+                  chooser=cb;
+                  try { startActivityForResult(p.createIntent(),42); } catch(Exception e){chooser.onReceiveValue(null);chooser=null;}
+                  return true;
+                }
+              });
+              web.loadUrl("file:///android_asset/index.html");
+            }
+            @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==42&&chooser!=null){chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(c,d));chooser=null;}}
+            @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
+          }
+          EOF
+          javac -source 8 -target 8 -cp "$JAR" -d build/classes MainActivity.java
+          "$BT/d8" --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
+          "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o build/unsigned.apk
+          (cd build/dex && zip -q ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
+          keytool -genkeypair -keystore build/signing.jks -storepass android -keypass android -alias fitness -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FitnessApp"
+          "$BT/apksigner" sign --ks build/signing.jks --ks-pass pass:android --key-pass pass:android --out FitnessApp.apk build/aligned.apk
+          "$BT/apksigner" verify FitnessApp.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FitnessApp
+          path: FitnessApp.apk
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.0 FitnessApp.apk --title "FitnessApp 1.0" --notes "Android APK. Local workout tracker; background alarms not implemented." || gh release upload v1.0 FitnessApp.apk --clobber
